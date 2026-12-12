@@ -22,61 +22,9 @@ ECC_PLUGIN_ID="ecc@ecc"
 ECC_CLONE_DIR="${SCRIPT_DIR}/everything-claude-code"
 CLAUDE_DIR="${HOME}/.claude"
 ECC_RULES_DIR="${CLAUDE_DIR}/rules/ecc"
-ECC_SKILLS_DIR="${CLAUDE_DIR}/skills/ecc"
-AGENTS_DIR="${CLAUDE_DIR}/agents"
-
-INFRA_SKILLS=(
-  # Core workflow
-  deployment-patterns
-  docker-patterns
-  backend-patterns
-  python-patterns
-  python-testing
-  api-design
-  database-migrations
-  security-review
-  verification-loop
-  tdd-workflow
-  search-first
-  mcp-server-patterns
-  autonomous-loops
-  # Kubernetes / container orchestration
-  kubernetes-patterns
-  # Git / GitHub
-  git-workflow
-  github-ops
-  # Homelab
-  homelab-network-readiness
-  homelab-network-setup
-  homelab-pihole-dns
-  homelab-vlan-segmentation
-  homelab-wireguard-vpn
-  # Network automation
-  network-bgp-diagnostics
-  network-config-validation
-  network-interface-health
-  netmiko-ssh-automation
-  cisco-ios-patterns
-  # Environment management
-  flox-environments
-  # Harness/operational maintenance
-  context-budget
-  automation-audit-ops
-)
-
-INFRA_AGENTS=(
-  python-reviewer
-  security-reviewer
-  code-reviewer
-  architect
-  planner
-  build-error-resolver
-  homelab-architect
-  network-architect
-  network-config-reviewer
-  network-troubleshooter
-  harness-optimizer
-)
+# Legacy manual copies (pre-plugin-only layout); removed on --uninstall only.
+LEGACY_SKILLS_DIR="${CLAUDE_DIR}/skills/ecc"
+LEGACY_AGENTS=(python-reviewer security-reviewer code-reviewer architect planner build-error-resolver homelab-architect network-architect network-config-reviewer network-troubleshooter harness-optimizer)
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 log()     { echo -e "${GREEN}[✔]${RESET} $*"; }
@@ -91,8 +39,8 @@ usage() {
 ${BOLD}ecc-setup.sh${RESET} — Everything Claude Code for IaC/DevOps
 
 ${BOLD}Usage:${RESET}
-  ./ecc-setup.sh ${CYAN}--install${RESET}        Clone repo, install plugin, rules, skills, agents
-  ./ecc-setup.sh ${CYAN}--uninstall${RESET}      Remove ECC rules, skills, agents, env vars
+  ./ecc-setup.sh ${CYAN}--install${RESET}        Update submodule, install rules; plugin supplies skills/agents
+  ./ecc-setup.sh ${CYAN}--uninstall${RESET}      Remove ECC rules and legacy skill/agent copies
   ./ecc-setup.sh ${CYAN}--link-settings${RESET}  Symlink settings.json and CLAUDE.md into ~/.claude/
   ./ecc-setup.sh ${CYAN}--help${RESET}           Show this help
 "
@@ -130,7 +78,7 @@ cmd_install() {
   section "Installing ECC (IaC/DevOps profile)"
 
   # Check dependencies
-  for dep in git node npm; do
+  for dep in git; do
     if ! command -v "$dep" &>/dev/null; then
       error "Missing dependency: ${dep}"
       exit 1
@@ -163,40 +111,15 @@ cmd_install() {
   fi
 
   cd "${ECC_CLONE_DIR}"
-  npm install --silent
-  log "Dependencies installed"
 
-  # Rules
+  # Rules — the plugin cannot distribute rules, so this is the only manual copy.
+  # Skills, agents and commands come from the plugin; copying them too would
+  # duplicate them in context (do not stack install methods).
   section "Installing rules (common only)"
   mkdir -p "$ECC_RULES_DIR"
   cp -R rules/common "$ECC_RULES_DIR/"
   log "Rules installed → ${ECC_RULES_DIR}/common"
-  warn "Skipped: all language-specific rule dirs (typescript/, swift/, php/, golang/, python/, rust/, java/, kotlin/, etc.) — not relevant to IaC stack"
-
-  # Skills
-  section "Installing skills (infra subset)"
-  mkdir -p "$ECC_SKILLS_DIR"
-  for skill in "${INFRA_SKILLS[@]}"; do
-    if [[ -d "skills/${skill}" ]]; then
-      cp -R "skills/${skill}" "$ECC_SKILLS_DIR/"
-      log "Skill: ${skill}"
-    else
-      warn "Skill not found in repo: ${skill} (may have been renamed)"
-    fi
-  done
-
-  # Agents
-  section "Installing agents (infra subset)"
-  mkdir -p "$AGENTS_DIR"
-  for agent in "${INFRA_AGENTS[@]}"; do
-    if [[ -f "agents/${agent}.md" ]]; then
-      cp "agents/${agent}.md" "$AGENTS_DIR/"
-      log "Agent: ${agent}"
-    else
-      warn "Agent not found: ${agent}.md"
-    fi
-  done
-  warn "Skipped: all language/framework-specific reviewer & build-resolver agents not relevant to IaC stack (java-reviewer, kotlin-reviewer, pytorch-*, rust-*, typescript-reviewer, flutter-*, harmonyos-*, csharp-reviewer, fastapi-reviewer, gan-*, opensource-*, etc.)"
+  warn "Skipped: language-specific rule dirs (not relevant to IaC stack)"
 
   cd - >/dev/null
 
@@ -208,12 +131,16 @@ ${YELLOW}Run these commands inside Claude Code:${RESET}
   ${CYAN}/plugin marketplace add ${ECC_REPO}${RESET}
   ${CYAN}/plugin install ${ECC_PLUGIN_ID}${RESET}
 
-Plugin identifier: ${BOLD}${ECC_PLUGIN_ID}${RESET}  (canonical slug, confirmed against ECC v2.2.0)
-Plugin distributes skills/commands/hooks engine.
-Rules/agents above are installed directly (plugin cannot distribute rules).
+Plugin identifier: ${BOLD}${ECC_PLUGIN_ID}${RESET}
+Plugin distributes skills, agents, commands and the hooks engine.
+Rules above are installed directly (plugin cannot distribute rules).
+
+Already installed? Update it to pick up new skills (terraform-patterns,
+mcp-dependency-review, config-health):
+  ${CYAN}/plugin${RESET} → Marketplaces → ecc → Update, then update ${ECC_PLUGIN_ID}
 
 ${YELLOW}Do NOT stack install methods.${RESET}
-If you also run install.sh --profile from the ECC repo, skip the plugin step.
+Do not also run install.sh / ecc install --profile (duplicates skills and agents).
 "
 
   log "Install complete."
@@ -232,23 +159,19 @@ cmd_uninstall() {
     info "Rules dir not found, skipping: ${ECC_RULES_DIR}"
   fi
 
-  # Skills
-  if [[ -d "$ECC_SKILLS_DIR" ]]; then
-    rm -rf "$ECC_SKILLS_DIR"
-    log "Removed skills: ${ECC_SKILLS_DIR}"
-  else
-    info "Skills dir not found, skipping: ${ECC_SKILLS_DIR}"
+  # Legacy skill copies from earlier versions of this script
+  if [[ -d "$LEGACY_SKILLS_DIR" ]]; then
+    rm -rf "$LEGACY_SKILLS_DIR"
+    log "Removed legacy skills: ${LEGACY_SKILLS_DIR}"
   fi
 
-  # Agents
-  if [[ -d "$AGENTS_DIR" ]]; then
-    for agent in "${INFRA_AGENTS[@]}"; do
-      if [[ -f "${AGENTS_DIR}/${agent}.md" ]]; then
-        rm -f "${AGENTS_DIR}/${agent}.md"
-        log "Removed agent: ${agent}.md"
-      fi
-    done
-  fi
+  # Legacy agent copies (only the files this script used to install)
+  for agent in "${LEGACY_AGENTS[@]}"; do
+    if [[ -f "${CLAUDE_DIR}/agents/${agent}.md" ]]; then
+      rm -f "${CLAUDE_DIR}/agents/${agent}.md"
+      log "Removed legacy agent: ${agent}.md"
+    fi
+  done
 
   # Script-based uninstall if repo is present
   if [[ -d "${ECC_CLONE_DIR}" ]]; then
@@ -258,8 +181,8 @@ cmd_uninstall() {
     echo ""
     read -r -p "$(echo -e "${YELLOW}Proceed with ECC uninstall script?${RESET} [y/N] ")" confirm
     if [[ "${confirm,,}" == "y" ]]; then
-      node scripts/uninstall.js
-      log "ECC uninstall script complete"
+      node scripts/uninstall.js || warn "uninstall.js failed (run npm install in ${ECC_CLONE_DIR} if deps are missing)"
+      log "ECC uninstall script finished"
     else
       warn "Skipped ECC uninstall script"
     fi
